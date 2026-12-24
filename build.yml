@@ -1,0 +1,54 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find project (unzip if needed)
+        id: p
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            d="."
+          else
+            z=$(ls ./*.zip 2>/dev/null | head -n1)
+            if [ -z "$z" ]; then echo "No settings.gradle.kts and no .zip in repo root"; exit 1; fi
+            unzip -q "$z" -d _src
+            s=$(find _src -name settings.gradle.kts | head -n1)
+            if [ -z "$s" ]; then echo "settings.gradle.kts not found inside $z"; exit 1; fi
+            d=$(dirname "$s")
+          fi
+          echo "dir=$d" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Build debug APK
+        working-directory: ${{ steps.p.outputs.dir }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Pack
+        run: |
+          mkdir -p dist
+          cp "${{ steps.p.outputs.dir }}"/app/build/outputs/apk/debug/*.apk dist/liquidglass-debug.apk
+          cd dist && zip liquidglass-debug.zip liquidglass-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liquidglass-debug
+          path: dist/*
